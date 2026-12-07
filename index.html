@@ -178,6 +178,8 @@ dialog::backdrop { background: rgba(0,0,0,.66); backdrop-filter: blur(2px); }
   .modal { padding: 20px; }
   .auth-shell { margin-top: 6vh; }
 }
+.demo-link { text-align: center; margin-top: 18px; font-size: 14px; }
+.demo-link a { color: var(--accent); }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
   </style>
 </head>
@@ -196,6 +198,7 @@ dialog::backdrop { background: rgba(0,0,0,.66); backdrop-filter: blur(2px); }
       <div class="auth-options"><button id="authSwitch" class="link-btn" type="button">Create an account instead</button></div>
     </form>
     <div id="authMessage" class="message" role="status" aria-live="polite"></div>
+    <p class="demo-link"><a href="?demo">Try the demo without an account</a></p>
   </section>
   <main id="app" class="shell" hidden>
     <header class="top">
@@ -229,7 +232,7 @@ dialog::backdrop { background: rgba(0,0,0,.66); backdrop-filter: blur(2px); }
     </form>
     <nav id="columnNav" class="column-nav" aria-label="Jump to column"></nav>
     <div id="board" class="board" aria-label="Kanban board"></div>
-    <footer class="footer"><span class="dot" aria-hidden="true"></span><span>Synced with your Supabase account. Your changes are also kept on this device until uploaded.</span></footer>
+    <footer class="footer"><span class="dot" aria-hidden="true"></span><span id="footerNote">Synced with your Supabase account. Your changes are also kept on this device until uploaded.</span></footer>
   </main>
   <dialog id="editDialog" aria-labelledby="editTitle">
     <form class="modal" id="editForm">

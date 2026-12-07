@@ -46,6 +46,9 @@
   let pointerDrag = null;
   let toastTimer = null;
   let authMode = 'signin';
+  // Demo mode: a try-it board saved only in this browser. No account, no network.
+  const DEMO_KEY = 'little-board-demo';
+  const demo = new URLSearchParams(location.search).has('demo');
   const modalOpen = () => dlg.open || moveDlg.open;
 
   function updateThemeButton() {
@@ -201,11 +204,13 @@
   }
   function persist() {
     if (!user) return;
+    if (demo) { safeWrite(DEMO_KEY, state); return; }
     safeWrite(ownerKey('pending'), pendingOps);
     safeWrite(ownerKey('cache'), state);
   }
   function mutate(op) {
     if (!user || !applyOperation(state, op)) return;
+    if (demo) { persist(); render(); setStatus('synced', 'Demo · saved in this browser'); return; }
     pendingOps.push(op);
     persist();
     render();
@@ -409,7 +414,7 @@
   function showMigrationOffer() {
     const old = safeRead(STORAGE_KEY);
     const hasOldCards = isValid(old) && old.columns.some(col => col.items.length);
-    migration.hidden = !hasOldCards || !user || !!safeRead(ownerKey('migration-dismissed'));
+    migration.hidden = demo || !hasOldCards || !user || !!safeRead(ownerKey('migration-dismissed'));
   }
 
   function render() {
@@ -615,6 +620,7 @@
     migration.hidden = true;
   });
   document.getElementById('logoutBtn').addEventListener('click', async () => {
+    if (demo) { location.href = location.pathname; return; }
     if (pendingOps.length && !window.confirm('There are unsynced changes. Sign out anyway? Changes remain on this device until you sign in here again.')) return;
     const result = await client.auth.signOut();
     if (result.error) toast(result.error.message);
@@ -761,25 +767,48 @@
     document.getElementById('authPassword').autocomplete = creating ? 'new-password' : 'current-password';
     showAuthMessage('');
   });
-  window.addEventListener('online', () => { if (!user) return; if (serverState) void flushChanges(); else void reloadBoard(); void refreshRemote(); });
+  window.addEventListener('online', () => { if (!user || demo) return; if (serverState) void flushChanges(); else void reloadBoard(); void refreshRemote(); });
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && user) {
+    if (!document.hidden && user && !demo) {
       if (serverState) { if (pendingOps.length) void flushChanges(); else void refreshRemote(); }
       else void reloadBoard();
     }
   });
   setInterval(() => {
-    if (!user || document.hidden) return;
+    if (!user || demo || document.hidden) return;
     if (serverState) { if (pendingOps.length) void flushChanges(); else void refreshRemote(); }
     else void reloadBoard();
   }, 30000);
 
+  function sampleBoard() {
+    const card = text => ({ id: uid(), text });
+    const board = blank();
+    const [inbox, next, doing, done] = board.columns;
+    inbox.items.push(card('Ideas for the weekend trip'), card('Look into a standing desk'), card('Call about the car registration'));
+    next.items.push(card('Write up notes from Tuesday\'s meeting'), card('Order printer ink'));
+    doing.items.push(card('Try this demo: drag a note to another column, or tap its handle to move it'));
+    done.items.push(card('Set up Little Board'));
+    return board;
+  }
+  function startDemo() {
+    const saved = safeRead(DEMO_KEY);
+    state = isValid(saved) ? saved : sampleBoard();
+    user = { id: 'demo' };
+    document.getElementById('logoutBtn').textContent = 'Leave demo';
+    document.body.classList.add('demo-mode');
+    document.getElementById('footerNote').textContent = 'Demo board. Notes are saved only in this browser. Sign up to sync across devices.';
+    showBoard();
+    setStatus('synced', 'Demo · saved in this browser');
+  }
+
   // Public Supabase publishable/anon key is safe here ONLY with the SQL RLS policies.
   const cfg = window.LITTLE_BOARD_CONFIG;
-  if (!cfg?.url || !/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.url) ||
+  if (demo) {
+    startDemo();
+  } else if (!cfg?.url || !/^https:\/\/[a-z0-9-]+\.supabase\.co\/?$/i.test(cfg.url) ||
       !cfg.key || cfg.key.includes('YOUR-') || !window.supabase?.createClient) {
     document.getElementById('authLoading').textContent = 'One-time setup needed';
-    showAuthMessage('Run setup.sql in Supabase and put your Project URL and publishable/anon key into config.js. Then open the deployed website.',true);
+    showAuthMessage('Run setup.sql in Supabase and put your Project URL and publishable/anon key into config.js. Then open the deployed website. Or try the demo below.',true);
   } else {
     client = window.supabase.createClient(cfg.url,cfg.key);
     client.auth.onAuthStateChange((event,session) => {
