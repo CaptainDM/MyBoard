@@ -12,7 +12,9 @@ A small, calm Kanban board that syncs across your devices. Four columns (**Inbox
 ## Highlights
 
 - **Instant capture.** Type a thought and press Add; it lands in Inbox. Edit, move, rename columns, and clear Done.
-- **Works on phones.** Column tabs, drag handles on both sides of each note, and tap-to-move for touch screens. Dark mode by default, light mode on request.
+- **Your columns.** Add, rename, reorder and delete columns (up to 12). Deleting a column lets you move its notes elsewhere first.
+- **Four themes.** Slate (a soft near-black, the default) and Forest for night; Daylight and Mist for day. Each column gets its own colour accent.
+- **Works on phones.** Focus view shows one column at a time and swipes between them; Wide view shows two narrower columns side by side for an overview. Turning the phone sideways shows three or more. Tap a note's handle to move it, or drag it.
 - **Syncs across devices.** Sign in with the same account anywhere; changes appear on other open devices almost immediately.
 - **Survives bad connections.** Edits are applied locally first, queued while offline, and sent when the network returns. A status indicator shows whether changes have reached the cloud.
 - **No silent overwrites.** Every save carries a revision number. If another device saved first, the app pulls the newer board and replays your unsent edits on top of it.

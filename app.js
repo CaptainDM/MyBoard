@@ -49,22 +49,56 @@
   // Demo mode: a try-it board saved only in this browser. No account, no network.
   const DEMO_KEY = 'little-board-demo';
   const demo = new URLSearchParams(location.search).has('demo');
-  const modalOpen = () => dlg.open || moveDlg.open;
+  const colDlg = document.getElementById('columnDialog');
+  const modalOpen = () => dlg.open || moveDlg.open || colDlg.open;
 
-  function updateThemeButton() {
-    const light = document.documentElement.dataset.theme === 'light';
-    const btn = document.getElementById('themeToggle');
-    btn.textContent = light ? '☾' : '☀';
-    btn.title = light ? 'Switch to dark mode' : 'Switch to light mode';
-    btn.setAttribute('aria-label', btn.title);
-    document.querySelector('meta[name="theme-color"]').content = light ? '#f8f9fb' : '#0e141d';
+  // Themes: two dark, two light. Stored per browser.
+  const THEMES = {
+    slate:    { label: 'Slate',    meta: '#121519' },
+    forest:   { label: 'Forest',   meta: '#101512' },
+    daylight: { label: 'Daylight', meta: '#f6f4f0' },
+    mist:     { label: 'Mist',     meta: '#eef1f3' }
+  };
+  const themeMenu = document.getElementById('themeMenu');
+  function applyTheme(name) {
+    if (!THEMES[name]) name = 'slate';
+    document.documentElement.dataset.theme = name;
+    document.querySelector('meta[name="theme-color"]').content = THEMES[name].meta;
+    for (const btn of themeMenu.querySelectorAll('[data-theme-choice]')) {
+      btn.setAttribute('aria-pressed', String(btn.dataset.themeChoice === name));
+    }
   }
-  updateThemeButton();
-  document.getElementById('themeToggle').addEventListener('click', () => {
-    const light = document.documentElement.dataset.theme === 'light';
-    document.documentElement.dataset.theme = light ? 'dark' : 'light';
-    try { localStorage.setItem('little-board-theme', light ? 'dark' : 'light'); } catch (_) {}
-    updateThemeButton();
+  applyTheme(document.documentElement.dataset.theme);
+  themeMenu.addEventListener('click', event => {
+    const btn = event.target.closest('[data-theme-choice]');
+    if (!btn) return;
+    applyTheme(btn.dataset.themeChoice);
+    try { localStorage.setItem('little-board-theme', btn.dataset.themeChoice); } catch (_) {}
+    themeMenu.open = false;
+  });
+  document.addEventListener('pointerdown', event => {
+    if (themeMenu.open && !themeMenu.contains(event.target)) themeMenu.open = false;
+  });
+
+  // Phone layouts: "focus" shows one column at a time; "wide" shows several narrower columns.
+  const viewToggle = document.getElementById('viewToggle');
+  function applyView(view) {
+    const wide = view === 'wide';
+    document.body.classList.toggle('view-wide', wide);
+    viewToggle.setAttribute('aria-pressed', String(wide));
+    viewToggle.title = wide ? 'Show one column at a time' : 'Show several columns side by side';
+    viewToggle.setAttribute('aria-label', viewToggle.title);
+    viewToggle.querySelector('.view-label').textContent = wide ? 'Wide' : 'Focus';
+  }
+  let view = 'focus';
+  try { view = localStorage.getItem('little-board-view') === 'wide' ? 'wide' : 'focus'; } catch (_) {}
+  applyView(view);
+  viewToggle.addEventListener('click', () => {
+    const current = [...columnNav.children].find(tab => tab.getAttribute('aria-current') === 'true')?.dataset.id;
+    view = view === 'wide' ? 'focus' : 'wide';
+    try { localStorage.setItem('little-board-view', view); } catch (_) {}
+    applyView(view);
+    if (current) requestAnimationFrame(() => scrollToColumn(current, true));
   });
   const toolsMenu = document.getElementById('toolsMenu');
   document.addEventListener('pointerdown', event => {
@@ -164,6 +198,30 @@
       if (!found || !target) return false;
       found.col.items.splice(found.index, 1);
       target.items.splice(Math.max(0, Math.min(op.index, target.items.length)), 0, found.item);
+      return true;
+    }
+    if (op.kind === 'addColumn') {
+      if (board.columns.length >= 12 || !op.col || typeof op.col.id !== 'string' || board.columns.some(c => c.id === op.col.id)) return false;
+      const name = String(op.col.name || '').trim().slice(0, 45);
+      if (!name) return false;
+      const index = Math.max(0, Math.min(Number.isInteger(op.index) ? op.index : board.columns.length, board.columns.length));
+      board.columns.splice(index, 0, { id: op.col.id, name, items: [] });
+      return true;
+    }
+    if (op.kind === 'removeColumn') {
+      if (board.columns.length <= 1) return false;
+      const index = board.columns.findIndex(c => c.id === op.colId);
+      if (index === -1) return false;
+      const [removed] = board.columns.splice(index, 1);
+      const target = op.moveTo ? board.columns.find(c => c.id === op.moveTo) : null;
+      if (target) target.items.push(...removed.items);
+      return true;
+    }
+    if (op.kind === 'moveColumn') {
+      const index = board.columns.findIndex(c => c.id === op.colId);
+      if (index === -1) return false;
+      const [col] = board.columns.splice(index, 1);
+      board.columns.splice(Math.max(0, Math.min(op.index, board.columns.length)), 0, col);
       return true;
     }
     if (op.kind === 'rename') {
@@ -421,7 +479,7 @@
     const boardScroll = boardEl.scrollLeft;
     columnNav.replaceChildren();
     boardEl.replaceChildren();
-    state.columns.forEach(col => {
+    state.columns.forEach((col, colIndex) => {
       const tab = el('button', 'column-tab');
       tab.type = 'button';
       tab.dataset.id = col.id;
@@ -430,6 +488,8 @@
       columnNav.append(tab);
       const section = el('section', 'column');
       section.dataset.id = col.id;
+      section.style.setProperty('--dot', `var(--c${(colIndex % 6) + 1})`);
+      if (colIndex === state.columns.length - 1 && state.columns.length > 1) section.classList.add('is-last');
       section.setAttribute('aria-label', `${col.name} column`);
       const header = el('header', 'col-header');
       const dot = el('span', 'col-dot');
@@ -437,13 +497,9 @@
       header.append(dot, el('h2', 'col-name', col.name), el('span', 'count', String(col.items.length)));
       const rename = el('button', 'rename', '⋯');
       rename.type = 'button';
-      rename.title = `Rename ${col.name} column`;
+      rename.title = `Column options for ${col.name}`;
       rename.setAttribute('aria-label', rename.title);
-      rename.addEventListener('click', () => {
-        const name = window.prompt('Column name:', col.name);
-        if (name === null || !name.trim()) return;
-        mutate({ kind: 'rename', colId: col.id, name: name.trim().slice(0,45) });
-      });
+      rename.addEventListener('click', () => openColumnDialog(col.id));
       header.append(rename);
       const list = el('div', 'card-list');
       list.dataset.col = col.id;
@@ -472,6 +528,19 @@
       section.append(header, list);
       boardEl.append(section);
     });
+    if (state.columns.length < 12) {
+      const addCol = el('button', 'add-column', '+ Add column');
+      addCol.type = 'button';
+      addCol.addEventListener('click', () => openColumnDialog(null));
+      boardEl.append(addCol);
+      const addTab = el('button', 'column-tab add-tab', '+');
+      addTab.type = 'button';
+      addTab.title = 'Add a column';
+      addTab.setAttribute('aria-label', addTab.title);
+      addTab.addEventListener('click', () => openColumnDialog(null));
+      columnNav.append(addTab);
+    }
+    boardEl.style.setProperty('--cols', String(state.columns.length));
     boardEl.scrollLeft = boardScroll;
     updateActiveTab();
   }
@@ -479,6 +548,7 @@
     if (!state.columns.length) return;
     const boardLeft = boardEl.getBoundingClientRect().left;
     const columns = [...boardEl.querySelectorAll('.column')];
+    if (!columns.length) return;
     let best = columns[0];
     for (const col of columns) {
       if (Math.abs(col.getBoundingClientRect().left - boardLeft) < Math.abs(best.getBoundingClientRect().left - boardLeft)) best = col;
@@ -497,6 +567,89 @@
     boardEl.scrollTo({left: boardEl.scrollLeft + distance, behavior: instant ? 'instant' : 'smooth'});
     if (instant) updateActiveTab();
   }
+  // Column dialog: add, rename, reorder or delete a column.
+  const colForm = document.getElementById('columnForm');
+  const colName = document.getElementById('colName');
+  const colDeleteTarget = document.getElementById('colDeleteTarget');
+  let columnEditing = null;
+  function openColumnDialog(colId) {
+    const col = colId ? state.columns.find(c => c.id === colId) : null;
+    if (colId && !col) return;
+    if (!col && state.columns.length >= 12) { toast('A board can have up to 12 columns.'); return; }
+    columnEditing = col ? col.id : null;
+    document.getElementById('columnTitle').textContent = col ? 'Column options' : 'New column';
+    colName.value = col ? col.name : '';
+    colForm.querySelector('.save-btn').textContent = col ? 'Save' : 'Add column';
+    const index = col ? state.columns.indexOf(col) : -1;
+    const manage = document.getElementById('colManage');
+    manage.hidden = !col;
+    if (col) {
+      document.getElementById('colLeft').disabled = index <= 0;
+      document.getElementById('colRight').disabled = index >= state.columns.length - 1;
+      const canDelete = state.columns.length > 1;
+      document.getElementById('colDeleteBtn').hidden = !canDelete;
+      const box = document.getElementById('colDeleteBox');
+      box.hidden = !canDelete || !col.items.length;
+      colDeleteTarget.replaceChildren();
+      for (const other of state.columns) {
+        if (other.id === col.id) continue;
+        const opt = document.createElement('option');
+        opt.value = other.id; opt.textContent = `Move them to ${other.name}`;
+        colDeleteTarget.append(opt);
+      }
+      const drop = document.createElement('option');
+      drop.value = ''; drop.textContent = `Delete them too (${col.items.length})`;
+      colDeleteTarget.append(drop);
+      document.getElementById('colDeleteLabel').textContent = `If you delete this column, its ${col.items.length} note${col.items.length === 1 ? '' : 's'}:`;
+    }
+    colDlg.showModal();
+    colName.focus();
+    colName.select();
+  }
+  colForm.addEventListener('submit', event => {
+    event.preventDefault();
+    const name = colName.value.trim().slice(0, 45);
+    if (!name) { colName.focus(); return; }
+    if (columnEditing) {
+      const col = state.columns.find(c => c.id === columnEditing);
+      if (col && col.name !== name) mutate({ kind: 'rename', colId: columnEditing, name });
+      colDlg.close();
+    } else {
+      const id = uid();
+      mutate({ kind: 'addColumn', col: { id, name }, index: state.columns.length });
+      colDlg.close();
+      requestAnimationFrame(() => scrollToColumn(id));
+    }
+  });
+  function shiftColumn(delta) {
+    const index = state.columns.findIndex(c => c.id === columnEditing);
+    if (index === -1) return;
+    const id = columnEditing;
+    mutate({ kind: 'moveColumn', colId: id, index: index + delta });
+    colDlg.close();
+    requestAnimationFrame(() => scrollToColumn(id, true));
+  }
+  document.getElementById('colLeft').addEventListener('click', () => shiftColumn(-1));
+  document.getElementById('colRight').addEventListener('click', () => shiftColumn(1));
+  document.getElementById('colCancel').addEventListener('click', () => colDlg.close());
+  document.getElementById('colDeleteBtn').addEventListener('click', () => {
+    const col = state.columns.find(c => c.id === columnEditing);
+    if (!col || state.columns.length <= 1) return;
+    const moveTo = col.items.length ? colDeleteTarget.value : '';
+    const target = state.columns.find(c => c.id === moveTo);
+    const message = !col.items.length ? `Delete the empty "${col.name}" column?`
+      : target ? `Delete "${col.name}" and move its ${col.items.length} note(s) to ${target.name}?`
+      : `Delete "${col.name}" and its ${col.items.length} note(s)? This can't be undone.`;
+    if (!window.confirm(message)) return;
+    mutate({ kind: 'removeColumn', colId: col.id, moveTo: target ? target.id : null });
+    colDlg.close();
+    toast(`Column "${col.name}" deleted.`);
+  });
+  colDlg.addEventListener('close', () => {
+    columnEditing = null;
+    if (refreshNeeded) void refreshRemote();
+  });
+
   function openMoveDialog(id) {
     const found = findCard(id);
     if (!found) return;
@@ -580,7 +733,7 @@
     if (!done.items.length) { toast('Nothing to clear.'); return; }
     if (!window.confirm(`Delete all ${done.items.length} notes in ${done.name}?`)) return;
     mutate({kind:'clear',colId:done.id,ids:done.items.map(i=>i.id)});
-    toast('Done column cleared.');
+    toast(`${done.name} column cleared.`);
   });
   document.getElementById('exportBtn').addEventListener('click', () => {
     const blob = new Blob([JSON.stringify(state,null,2)], { type: 'application/json' });
